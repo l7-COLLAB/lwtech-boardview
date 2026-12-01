@@ -1,0 +1,264 @@
+diff --git a/src/app/actions.ts b/src/app/actions.ts
+index 89e57c4..9d9c10c 100644
+--- a/src/app/actions.ts
++++ b/src/app/actions.ts
+@@ -286,7 +286,12 @@ export function partBounds(k: number) {
+     y0 = Math.min(y0, s.bodySegs[j + 1]);
+     y1 = Math.max(y1, s.bodySegs[j + 1]);
+   }
+-  return Number.isFinite(x0) ? { minX: x0, minY: y0, maxX: x1, maxY: y1 } : null;
++  if (Number.isFinite(x0)) return { minX: x0, minY: y0, maxX: x1, maxY: y1 };
++  const { x, y } = b.model.parts;
++  const radius = s.typicalPin * 4;
++  return Number.isFinite(x[k]) && Number.isFinite(y[k])
++    ? { minX: x[k] - radius, minY: y[k] - radius, maxX: x[k] + radius, maxY: y[k] + radius }
++    : null;
+ }
+ 
+ export function netBounds(n: number) {
+@@ -312,7 +317,7 @@ function showSide(side: number) {
+   if ((side === 1 || side === 2) && viewer.opts.side !== side) viewer.setOptions({ side: side as 1 | 2 });
+ }
+ 
+-export function selectPart(k: number, focus = true, additive = false) {
++export function selectPart(k: number, focus = true, additive = false, closer = false) {
+   const s = store.get();
+   if (additive) {
+     const multi = s.sel.multi.includes(k) ? s.sel.multi.filter((x) => x !== k) : [...s.sel.multi, k];
+@@ -324,7 +329,7 @@ export function selectPart(k: number, focus = true, additive = false) {
+     const m = s.board?.model;
+     if (m) showSide(m.parts.side[k]);
+     const b = partBounds(k);
+-    if (b) viewer.focus(b, 40);
++    if (b) viewer.focus(b, 40, closer && s.sel.kind === 'part' && s.sel.index === k ? 'closer' : 'select');
+   }
+ }
+ 
+diff --git a/src/app/components/BoardCanvas.tsx b/src/app/components/BoardCanvas.tsx
+index 1599ffb..96dd95e 100644
+--- a/src/app/components/BoardCanvas.tsx
++++ b/src/app/components/BoardCanvas.tsx
+@@ -125,6 +125,7 @@ export function BoardCanvas() {
+     const onDown = (e: PointerEvent) => {
+       if (!viewer.model) return;
+       stopInertia();
++      viewer.cancelFocus();
+       el.setPointerCapture(e.pointerId);
+       const p = local(e);
+       pointers.set(e.pointerId, p);
+@@ -208,10 +209,10 @@ export function BoardCanvas() {
+         return;
+       }
+       if (d.button !== 0) return;
+-      onClick(p.x, p.y, e.shiftKey || e.metaKey || e.ctrlKey);
++      onClick(p.x, p.y, e.shiftKey || e.metaKey || e.ctrlKey, e.pointerType === 'touch');
+     };
+ 
+-    const onClick = (x: number, y: number, additive: boolean) => {
++    const onClick = (x: number, y: number, additive: boolean, touch: boolean) => {
+       const m = viewer.model;
+       if (!m) return;
+       const s = store.get();
+@@ -231,7 +232,8 @@ export function BoardCanvas() {
+         viewer.requestRender();
+         return;
+       }
+-      const pk = viewer.pickAt(x, y);
++      const overview = viewer.view.scale * (viewer.scene?.typicalPin || 1) < 7;
++      const pk = viewer.pickAt(x, y, touch ? 8 : 4, overview && !additive);
+       if (!pk) {
+         if (!additive) clearSelection();
+         return;
+@@ -240,15 +242,19 @@ export function BoardCanvas() {
+         if (additive) {
+           const n = m.pins.net[pk.index];
+           if (n >= 0) selectNet(n, false, true);
+-        } else selectPin(pk.index, false);
++        } else {
++          const component = m.pins.part[pk.index];
++          if (overview && component >= 0) selectPart(component, true);
++          else selectPin(pk.index, false);
++        }
+       } else if (pk.kind === 'via') selectVia(pk.index);
+-      else selectPart(pk.index, false, additive);
++      else selectPart(pk.index, true, additive, true);
+     };
+ 
+     const onDbl = (e: MouseEvent) => {
+       if (!viewer.model || store.get().tool === 'measure') return;
+       const p = local(e);
+-      viewer.zoomBy(2, p.x, p.y);
++      if (!viewer.pickAt(p.x, p.y)) viewer.zoomBy(2, p.x, p.y);
+     };
+     const onLeave = () => {
+       lastMove = null;
+diff --git a/src/app/viewer.ts b/src/app/viewer.ts
+index d34699c..eea8af4 100644
+--- a/src/app/viewer.ts
++++ b/src/app/viewer.ts
+@@ -50,6 +50,7 @@ export class Viewer {
+   private overlayCanvas: HTMLCanvasElement | null = null;
+   private overlayCtx: CanvasRenderingContext2D | null = null;
+   private raf = 0;
++  private focusRaf = 0;
+   private dpr = 1;
+   private listeners = new Map<string, Set<Listener>>();
+   private colorsDirty = true;
+@@ -103,6 +104,7 @@ export class Viewer {
+   }
+ 
+   detach() {
++    this.cancelFocus();
+     cancelAnimationFrame(this.raf);
+     this.renderer?.dispose();
+     this.renderer = null;
+@@ -122,6 +124,7 @@ export class Viewer {
+   }
+ 
+   setBoard(m: BoardModel | null, s: Scene | null) {
++    this.cancelFocus();
+     this.model = m;
+     this.scene = s;
+     this.highlight = EMPTY_HIGHLIGHT;
+@@ -147,6 +150,7 @@ export class Viewer {
+     const prevSide = this.opts.side;
+     this.opts = { ...this.opts, ...p };
+     if (p.side !== undefined && p.side !== prevSide) {
++      this.cancelFocus();
+       // Turn the board over: mirror horizontally around the current centre.
+       this.view = { ...this.view, mirror: p.side === 2 && this.mirrorBottom };
+       if (this.autoFit) this.fit();
+@@ -177,6 +181,7 @@ export class Viewer {
+   }
+ 
+   setView(v: Partial<View>) {
++    this.cancelFocus();
+     this.autoFit = false;
+     this.view = { ...this.view, ...v };
+     this.requestRender();
+@@ -195,6 +200,7 @@ export class Viewer {
+   }
+ 
+   fit(bounds = this.model?.bounds, padding = 36) {
++    this.cancelFocus();
+     if (!bounds) return;
+     this.view = fitView(this.view, bounds, padding);
+     this.fitScale = this.view.scale;
+@@ -203,18 +209,49 @@ export class Viewer {
+     this.emitView();
+   }
+ 
+-  /** Fits a world rectangle but never zooms in past a comfortable level. */
+-  focus(b: { minX: number; minY: number; maxX: number; maxY: number }, maxZoomPinPx = 28) {
++  cancelFocus() {
++    if (this.focusRaf) cancelAnimationFrame(this.focusRaf);
++    this.focusRaf = 0;
++  }
++
++  /** Fits a selection with optional animated inspection and a closer repeat click. */
++  focus(b: { minX: number; minY: number; maxX: number; maxY: number }, maxZoomPinPx = 28, detail: 'select' | 'closer' | null = null) {
++    this.cancelFocus();
+     this.autoFit = false;
+-    const tp = this.scene?.typicalPin || 1;
+-    const v = fitView(this.view, b, 80);
+-    const cap = maxZoomPinPx / tp;
+-    this.view = { ...v, scale: Math.min(v.scale, cap, this.maxScale()) };
+-    this.requestRender();
+-    this.emitView();
++    const start = this.view;
++    const typicalPin = this.scene?.typicalPin || 1;
++    const padding = detail ? Math.min(64, Math.min(start.width, start.height) * 0.14) : 80;
++    const fitted = fitView(start, b, padding);
++    const limit = this.maxScale();
++    const fitScale = Math.min(fitted.scale, maxZoomPinPx / typicalPin, limit);
++    const scale = detail === 'closer'
++      ? Math.min(limit, Math.max(fitScale, start.scale * 1.55))
++      : fitScale;
++    const target = { cx: fitted.cx, cy: fitted.cy, scale };
++    if (!detail || window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
++      this.setView(target);
++      return;
++    }
++    const started = performance.now();
++    const logRatio = Math.log(scale / start.scale);
++    const frame = (time: number) => {
++      const progress = Math.min(1, (time - started) / 280);
++      const eased = progress * progress * (3 - 2 * progress);
++      this.view = {
++        ...this.view,
++        cx: start.cx + (target.cx - start.cx) * eased,
++        cy: start.cy + (target.cy - start.cy) * eased,
++        scale: start.scale * Math.exp(logRatio * eased),
++      };
++      this.requestRender();
++      this.emitView();
++      this.focusRaf = progress < 1 ? requestAnimationFrame(frame) : 0;
++    };
++    this.focusRaf = requestAnimationFrame(frame);
+   }
+ 
+   zoomBy(factor: number, sx = this.view.width / 2, sy = this.view.height / 2) {
++    this.cancelFocus();
+     this.autoFit = false;
+     this.view = zoomAt(this.view, factor, sx, sy, this.minScale(), this.maxScale());
+     this.requestRender();
+@@ -222,6 +259,7 @@ export class Viewer {
+   }
+ 
+   panBy(dx: number, dy: number) {
++    this.cancelFocus();
+     this.autoFit = false;
+     this.view = panBy(this.view, dx, dy);
+     this.requestRender();
+@@ -229,6 +267,7 @@ export class Viewer {
+   }
+ 
+   rotate(delta: 90 | -90) {
++    this.cancelFocus();
+     const rot = (((this.view.rot + delta) % 360) + 360) % 360;
+     this.view = { ...this.view, rot: rot as View['rot'] };
+     if (this.autoFit) this.fit();
+@@ -237,6 +276,7 @@ export class Viewer {
+   }
+ 
+   toggleMirror() {
++    this.cancelFocus();
+     this.view = { ...this.view, mirror: !this.view.mirror };
+     this.requestRender();
+     this.emitView();
+@@ -252,9 +292,9 @@ export class Viewer {
+     }
+   }
+ 
+-  pickAt(sx: number, sy: number): PickResult {
++  pickAt(sx: number, sy: number, tolerance = 4, preferBody = false): PickResult {
+     if (!this.model || !this.scene) return null;
+-    return pick(this.model, this.scene, { pin: this.pinIdx, part: this.partIdx, via: this.viaIdx }, this.view, this.opts, sx, sy);
++    return pick(this.model, this.scene, { pin: this.pinIdx, part: this.partIdx, via: this.viaIdx }, this.view, this.opts, sx, sy, tolerance, preferBody);
+   }
+ 
+   setHover(p: PickResult) {
+diff --git a/src/render/pick.ts b/src/render/pick.ts
+index f474a8e..633ed0c 100644
+--- a/src/render/pick.ts
++++ b/src/render/pick.ts
+@@ -36,13 +36,18 @@ export function pinDistance(m: BoardModel, s: Scene, i: number, x: number, y: nu
+  * the viewed side win over ghosted pins on the other side. Parts are matched
+  * by the smallest body containing the point.
+  */
+-export function pick(m: BoardModel, s: Scene, idx: PickIndexes, view: View, o: RenderOptions, sx: number, sy: number, tolPx = 4): PickResult {
++export function pick(m: BoardModel, s: Scene, idx: PickIndexes, view: View, o: RenderOptions, sx: number, sy: number, tolPx = 4, preferBody = false): PickResult {
+   const [x, y] = screenToWorld(view, sx, sy);
+   const tol = tolPx / view.scale;
+   const minPinW = 0.75 / view.scale;
+   const other = (side: number) => (side === 1 && o.side === 2) || (side === 2 && o.side === 1);
+   const sideOk = (side: number) => !other(side) || o.otherSide !== 'hide';
+ 
++  if (preferBody && o.showBodies) {
++    const body = pickPart(m, s, idx, o, x, y, false);
++    if (body >= 0) return { kind: 'part', index: body };
++  }
++
+   if (o.showPins && idx.pin) {
+     let best = -1,
+       bestD = Infinity,

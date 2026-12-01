@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Bancada digital da LW TECH para consulta de placas e diagnóstico eletrônico.">
+  <meta name="theme-color" content="#101613">
+  <title>LW TECH | Boardview</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="./styles.css">
+  <script src="./app.js" type="module"></script>
+</head>
+<body>
+  <header class="top">
+    <a class="brand" href="#inicio"><span class="brand-mark" aria-hidden="true">LW</span><span>LW TECH <small>Boardview</small></span></a>
+    <nav aria-label="Área técnica">
+      <a href="#inicio">Início</a><a href="#visualizador">Visualizador</a><a href="#catalogo">Catálogo</a>
+    </nav>
+    <span class="local"><i></i> Arquivos locais</span>
+  </header>
+
+  <main>
+    <section id="inicio" class="home" aria-labelledby="home-heading">
+      <div class="hero">
+        <div class="intro">
+          <p class="eyebrow">BANCADA DIGITAL</p>
+          <h1 id="home-heading">Diagnóstico de placas<br><em>no navegador.</em></h1>
+          <p>Localize componentes, siga redes elétricas e identifique pontos de medição na placa.</p>
+          <div class="actions">
+            <button class="primary" id="open-local" type="button">Abrir arquivos</button>
+            <button class="secondary" id="open-demo" type="button">Testar placa demo</button>
+          </div>
+          <input id="local-files" type="file" multiple hidden>
+          <p class="formats">BRD, BDV, BVR, CAD, FZ, TVW e outros formatos compatíveis</p>
+        </div>
+        <button class="artwork" id="demo-preview" type="button" aria-label="Abrir a placa de demonstração">
+          <canvas id="board-preview" aria-hidden="true"></canvas>
+          <span class="artwork-caption">Abrir placa de demonstração</span>
+        </button>
+      </div>
+      <div class="quick">
+        <article><div class="icon" aria-hidden="true">⌕</div><h2><a href="#visualizador">Componentes e redes</a></h2><p>Busque referências, veja os pinos conectados e inspecione as camadas disponíveis.</p></article>
+        <article><div class="icon" aria-hidden="true">▤</div><h2>Referências por modelo</h2><p>Consulte o aparelho, a variante e o código da placa no <a href="#catalogo">catálogo técnico</a>.</p></article>
+        <article><div class="icon" aria-hidden="true">◇</div><h2>Processamento local</h2><p>Os arquivos abertos no visualizador são processados dentro do navegador.</p></article>
+      </div>
+      <footer>Motor de visualização BoardLoupe · <a href="./creditos.html">Créditos e licenças</a></footer>
+    </section>
+
+    <section id="visualizador" class="workspace" aria-label="Visualizador de placas" hidden>
+      <div class="viewer-header">
+        <div><h1>Visualizador</h1><p id="viewer-feedback" role="status">Importe uma placa para começar.</p></div>
+        <div class="actions"><button id="viewer-local" class="secondary" type="button">Abrir arquivos</button><button id="viewer-demo" class="secondary" type="button">Placa demo</button></div>
+      </div>
+      <div class="detail-bar" id="detail-bar" hidden>
+        <p id="board-selection" aria-live="polite">Selecione um componente na placa para aproximar.</p>
+        <div class="actions">
+          <button id="board-fit" type="button" class="secondary">Enquadrar placa</button>
+          <button id="board-traces" type="button" class="secondary" aria-pressed="false">Trilhas</button>
+          <button id="board-inspect" type="button" class="secondary" aria-pressed="false">Detalhes</button>
+        </div>
+      </div>
+      <iframe id="engine" title="Editor interativo de placas BoardLoupe" src="./engine/index.html"></iframe>
+    </section>
+
+    <section id="catalogo" class="catalog" aria-labelledby="catalog-heading" hidden>
+      <p class="eyebrow">REFERÊNCIA DE PLACAS</p>
+      <h1 id="catalog-heading">Catálogo técnico</h1>
+      <p>Identifique a variante pelo código impresso na placa. O catálogo lista referências públicas do ZXW. Para visualizar uma delas, abra o arquivo de placa correspondente.</p>
+      <div class="filters">
+        <label>Modelo ou código da placa <input id="query" type="search" placeholder="Ex.: Moto G53 ou S938U"></label>
+        <label>Marca <select id="make"><option value="">Todas as marcas</option></select></label>
+        <a class="secondary csv" href="./data/catalogo-zxw.csv" download>Baixar CSV</a>
+      </div>
+      <p id="catalog-summary" role="status">Carregando catálogo…</p>
+      <div class="table-wrap" tabindex="0" role="region" aria-label="Tabela de modelos e variantes">
+        <table><thead><tr><th scope="col">Marca</th><th scope="col">Modelo</th><th scope="col">Código da placa</th><th scope="col">Visualização</th><th scope="col">Fonte</th></tr></thead><tbody id="catalog-rows"></tbody></table>
+      </div>
+      <div class="pages" aria-label="Paginação"><button id="prev" type="button">Anterior</button><span id="page"></span><button id="next" type="button">Próxima</button></div>
+    </section>
+  </main>
+</body>
+</html>

@@ -1,0 +1,16 @@
+@media (max-width: 760px) {
+  #app [role="toolbar"] { height: auto; min-height: 2.75rem; flex-wrap: wrap; padding-block: .2rem; }
+  #app [role="toolbar"] > .flex-1 { display: none; }
+  #app > div > div.flex-1 { position: relative; }
+  #app aside[aria-label="Explorer"], #app aside[aria-label="Inspector"] {
+    position: absolute;
+    inset-block: 0;
+    z-index: 20;
+    width: min(90%, 19rem);
+    box-shadow: 0 0 24px #0008;
+  }
+  #app aside[aria-label="Explorer"] { left: 0; }
+  #app aside[aria-label="Inspector"] { right: 0; }
+  #app [role="dialog"][aria-label="Layers and display"] { width: min(18rem, 68vw); left: auto; right: 0; }
+  #app [aria-label="Status bar"] { overflow-x: auto; white-space: nowrap; }
+}
